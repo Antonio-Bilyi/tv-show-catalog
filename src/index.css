@@ -36,6 +36,15 @@
   --color-error: #ff8a95;
 }
 
+html {
+  /* Keeps the page in place when the scrollbar disappears. */
+  scrollbar-gutter: stable;
+}
+
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

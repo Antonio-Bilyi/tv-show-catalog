@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchShows, type Show } from './api/tvmaze'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ShowCard } from './components/ShowCard'
+import { ShowDialog } from './components/ShowDialog'
 import { ThemeToggle } from './components/ThemeToggle'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import './App.css'
@@ -19,6 +20,7 @@ function App() {
   const [requestedQuery, setRequestedQuery] = useState(debouncedQuery)
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [selectedShow, setSelectedShow] = useState<Show | null>(null)
 
   // A new query starts a new request: drop the previous result before painting.
   if (requestedQuery !== debouncedQuery) {
@@ -98,11 +100,15 @@ function App() {
           <ul className="show-grid">
             {state.shows.map((show) => (
               <li key={show.id}>
-                <ShowCard show={show} />
+                <ShowCard show={show} onOpen={() => setSelectedShow(show)} />
               </li>
             ))}
           </ul>
         </ErrorBoundary>
+      )}
+
+      {selectedShow && (
+        <ShowDialog show={selectedShow} onClose={() => setSelectedShow(null)} />
       )}
     </main>
   )

@@ -6,9 +6,10 @@ const EMPTY = '—'
 
 interface ShowCardProps {
   show: Show
+  onOpen: () => void
 }
 
-export function ShowCard({ show }: ShowCardProps) {
+export function ShowCard({ show, onOpen }: ShowCardProps) {
   const [imageFailed, setImageFailed] = useState(false)
   const year = show.premiered ? show.premiered.slice(0, 4) : EMPTY
   const rating = show.rating?.average ?? EMPTY
@@ -30,7 +31,16 @@ export function ShowCard({ show }: ShowCardProps) {
         </div>
       )}
       <div className="show-card__body">
-        <h2 className="show-card__title">{show.name}</h2>
+        <h2 className="show-card__title">
+          <button
+            type="button"
+            className="show-card__open"
+            aria-haspopup="dialog"
+            onClick={onOpen}
+          >
+            {show.name}
+          </button>
+        </h2>
         <dl className="show-card__meta">
           <div>
             <dt>Рік</dt>

@@ -3,8 +3,8 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px var(--color-shadow);
 }
 
 .show-card__image {
@@ -19,8 +19,8 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: #d9d9d9;
-  color: #555;
+  background: var(--color-placeholder-bg);
+  color: var(--color-placeholder-text);
   text-align: center;
 }
 
@@ -37,7 +37,7 @@
 .show-card__meta {
   margin: 0;
   font-size: 0.85rem;
-  color: #444;
+  color: var(--color-text-muted);
 }
 
 .show-card__meta div {

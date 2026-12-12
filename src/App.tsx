@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchShows, type Show } from './api/tvmaze'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ShowCard } from './components/ShowCard'
+import { ThemeToggle } from './components/ThemeToggle'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import './App.css'
 
@@ -56,7 +57,10 @@ function App() {
 
   return (
     <main className="app">
-      <h1 className="app__title">Каталог серіалів</h1>
+      <header className="app__header">
+        <h1 className="app__title">Каталог серіалів</h1>
+        <ThemeToggle />
+      </header>
 
       <div className="search">
         <label className="search__label" htmlFor="show-search">

@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { fetchShows, type Show } from './api/tvmaze'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ShowCard } from './components/ShowCard'
+import { useDebouncedValue } from './hooks/useDebouncedValue'
 import './App.css'
+
+const SEARCH_DELAY_MS = 400
 
 type State =
   | { status: 'loading' }
@@ -10,12 +13,21 @@ type State =
   | { status: 'success'; shows: Show[] }
 
 function App() {
+  const [query, setQuery] = useState('')
+  const debouncedQuery = useDebouncedValue(query.trim(), SEARCH_DELAY_MS)
+  const [requestedQuery, setRequestedQuery] = useState(debouncedQuery)
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
+  // A new query starts a new request: drop the previous result before painting.
+  if (requestedQuery !== debouncedQuery) {
+    setRequestedQuery(debouncedQuery)
+    setState({ status: 'loading' })
+  }
+
   useEffect(() => {
     const controller = new AbortController()
-    fetchShows(controller.signal)
+    fetchShows(controller.signal, debouncedQuery)
       .then((shows) => {
         if (controller.signal.aborted) return
         setState({ status: 'success', shows })
@@ -26,7 +38,7 @@ function App() {
         setState({ status: 'error' })
       })
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, debouncedQuery])
 
   function retry() {
     setState({ status: 'loading' })
@@ -46,6 +58,20 @@ function App() {
     <main className="app">
       <h1 className="app__title">Каталог серіалів</h1>
 
+      <div className="search">
+        <label className="search__label" htmlFor="show-search">
+          Пошук за назвою
+        </label>
+        <input
+          id="show-search"
+          className="search__input"
+          type="search"
+          placeholder="Наприклад, Under the Dome"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+
       {state.status === 'loading' && (
         <div className="loader" role="status">
           <span className="loader__spinner" aria-hidden="true" />
@@ -56,7 +82,11 @@ function App() {
       {state.status === 'error' && errorMessage}
 
       {state.status === 'success' && state.shows.length === 0 && (
-        <p className="message">Серіалів не знайдено.</p>
+        <p className="message">
+          {debouncedQuery
+            ? `За запитом «${debouncedQuery}» точного збігу не знайдено. Перевірте, чи назва повна.`
+            : 'Серіалів не знайдено.'}
+        </p>
       )}
 
       {state.status === 'success' && state.shows.length > 0 && (

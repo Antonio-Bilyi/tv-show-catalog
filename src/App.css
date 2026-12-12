@@ -9,6 +9,25 @@
   font-size: 1.75rem;
 }
 
+.search {
+  max-width: 400px;
+  margin-bottom: 1.5rem;
+}
+
+.search__label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.search__input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #767676;
+  border-radius: 8px;
+  font: inherit;
+}
+
 .show-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

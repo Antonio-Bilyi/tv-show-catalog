@@ -34,14 +34,37 @@ function isShow(value: unknown): value is Show {
   )
 }
 
-export async function fetchShows(signal?: AbortSignal): Promise<Show[]> {
-  const response = await fetch(`${API_URL}/shows?page=0`, { signal })
+function normalizeName(name: string): string {
+  return name
+    .normalize('NFKC')
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+/** Without a query returns the catalog; with a query, shows with exactly that name. */
+export async function fetchShows(
+  signal?: AbortSignal,
+  query = '',
+): Promise<Show[]> {
+  const path = query
+    ? `/search/shows?q=${encodeURIComponent(query)}`
+    : '/shows?page=0'
+  const response = await fetch(`${API_URL}${path}`, { signal })
   if (!response.ok) {
     throw new Error(`TVMaze request failed: HTTP ${response.status}`)
   }
-  const shows: unknown = await response.json()
-  if (!Array.isArray(shows)) {
+  const data: unknown = await response.json()
+  if (!Array.isArray(data)) {
     throw new Error('TVMaze response is not an array')
   }
-  return shows.filter(isShow).slice(0, SHOWS_LIMIT)
+  if (!query) return data.filter(isShow).slice(0, SHOWS_LIMIT)
+
+  // Search results are wrapped: [{ score, show }]
+  const name = normalizeName(query)
+  return data
+    .map((item: unknown) => (isObject(item) ? item.show : null))
+    .filter(isShow)
+    .filter((show) => normalizeName(show.name) === name)
 }

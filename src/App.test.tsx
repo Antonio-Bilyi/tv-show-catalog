@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -26,6 +26,39 @@ function mockFetchJson(data: unknown, init: ResponseInit = { status: 200 }) {
   )
 }
 
+function jsonResponse(data: unknown, init?: ResponseInit) {
+  return new Response(JSON.stringify(data), init)
+}
+
+function mockFetchByUrl(search: (url: string) => Promise<Response>) {
+  const fetchMock = vi.fn((url: string) =>
+    url.includes('/search/shows')
+      ? search(url)
+      : Promise.resolve(jsonResponse([makeShow(1), makeShow(2)])),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return {
+    fetchMock,
+    searchUrls: () =>
+      fetchMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => url.includes('/search/shows')),
+  }
+}
+
+function toResults(...names: string[]) {
+  return names.map((name, i) => ({
+    score: 1,
+    show: makeShow(100 + i, { name }),
+  }))
+}
+
+function typeQuery(value: string) {
+  fireEvent.change(screen.getByLabelText('Пошук за назвою'), {
+    target: { value },
+  })
+}
+
 let consoleError: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
@@ -33,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -207,5 +241,184 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: 'Show 2' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Show 1' })).not.toBeInTheDocument()
+  })
+})
+
+describe('App search', () => {
+  it('shows only the show whose name matches exactly, ignoring case', async () => {
+    mockFetchByUrl(() =>
+      Promise.resolve(jsonResponse(toResults('Dark', 'Dark Matter', 'The Dark'))),
+    )
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Show 1' })
+
+    typeQuery('  dARK ')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Dark' }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+  })
+
+  it('shows a message with the query when no name matches exactly', async () => {
+    mockFetchByUrl(() =>
+      Promise.resolve(jsonResponse(toResults('Under the Dome'))),
+    )
+    render(<App />)
+
+    typeQuery('under the')
+
+    expect(
+      await screen.findByText(
+        'За запитом «under the» точного збігу не знайдено. Перевірте, чи назва повна.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it('sends one request 400 ms after the last change', async () => {
+    vi.useFakeTimers()
+    const { searchUrls } = mockFetchByUrl(() =>
+      Promise.resolve(jsonResponse(toResults('Dark'))),
+    )
+    render(<App />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    for (const value of ['D', 'Da', 'Dar', 'Dark']) {
+      typeQuery(value)
+      await act(() => vi.advanceTimersByTimeAsync(100))
+    }
+    await act(() => vi.advanceTimersByTimeAsync(299))
+    expect(searchUrls()).toEqual([])
+    expect(screen.getByRole('heading', { name: 'Show 1' })).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(searchUrls()).toEqual(['https://api.tvmaze.com/search/shows?q=Dark'])
+  })
+
+  it('encodes special characters in the request URL', async () => {
+    const { searchUrls } = mockFetchByUrl(() =>
+      Promise.resolve(jsonResponse(toResults('Law & Order #1'))),
+    )
+    render(<App />)
+
+    typeQuery('Law & Order #1')
+
+    await screen.findByRole('heading', { name: 'Law & Order #1' })
+    expect(searchUrls()).toEqual([
+      'https://api.tvmaze.com/search/shows?q=Law%20%26%20Order%20%231',
+    ])
+  })
+
+  it('returns to the catalog when the field is cleared', async () => {
+    mockFetchByUrl(() => Promise.resolve(jsonResponse(toResults('Dark'))))
+    render(<App />)
+    typeQuery('Dark')
+    await screen.findByRole('heading', { name: 'Dark' })
+
+    typeQuery('')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Show 1' }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+  })
+
+  it('does not send a request for a query of spaces', async () => {
+    vi.useFakeTimers()
+    const { fetchMock } = mockFetchByUrl(() =>
+      Promise.resolve(jsonResponse([])),
+    )
+    render(<App />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    typeQuery('   ')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+  })
+
+  it('shows an error when the search fails and retries the same query', async () => {
+    const search = vi
+      .fn<(url: string) => Promise<Response>>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(toResults('Dark')))
+    const { searchUrls } = mockFetchByUrl(search)
+    render(<App />)
+    typeQuery('Dark')
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Спробувати ще' }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Dark' }),
+    ).toBeInTheDocument()
+    expect(searchUrls()).toEqual([
+      'https://api.tvmaze.com/search/shows?q=Dark',
+      'https://api.tvmaze.com/search/shows?q=Dark',
+    ])
+  })
+
+  it.each([
+    ['a curly apostrophe', 'Grey\u2019s Anatomy', "Grey's Anatomy"],
+    ['a modifier apostrophe', 'Grey\u02BCs Anatomy', "Grey's Anatomy"],
+    ['a decomposed accent', 'Poke\u0301mon', 'Pok\u00E9mon'],
+    ['repeated spaces', 'Under  the   Dome', 'Under the Dome'],
+  ])('matches a name typed with %s', async (_case, typed, name) => {
+    mockFetchByUrl(() => Promise.resolve(jsonResponse(toResults(name))))
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Show 1' })
+
+    typeQuery(typed)
+
+    expect(await screen.findByRole('heading', { name })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['cards', () => Promise.resolve(jsonResponse(toResults('Dark')))],
+  ])(
+    'shows the loader, not the old %s, after returning to a previous query',
+    async (_case, firstResponse) => {
+      vi.useFakeTimers()
+      const search = vi
+        .fn<(url: string) => Promise<Response>>()
+        .mockImplementationOnce(firstResponse)
+        .mockImplementation(() => new Promise(() => {}))
+      const { searchUrls } = mockFetchByUrl(search)
+      render(<App />)
+
+      for (const value of ['Dark', 'Friends', 'Dark']) {
+        typeQuery(value)
+        await act(() => vi.advanceTimersByTimeAsync(400))
+      }
+
+      expect(searchUrls()).toHaveLength(3)
+      expect(screen.getByRole('status')).toHaveTextContent('Завантаження')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    },
+  )
+
+  it('ignores a late response for a previous query', async () => {
+    const resolvers: Array<(response: Response) => void> = []
+    mockFetchByUrl(() => new Promise((resolve) => resolvers.push(resolve)))
+    render(<App />)
+
+    typeQuery('Dark')
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    typeQuery('Friends')
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+
+    resolvers[1](jsonResponse(toResults('Friends')))
+    await screen.findByRole('heading', { name: 'Friends' })
+    resolvers[0](jsonResponse(toResults('Dark')))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(screen.getByRole('heading', { name: 'Friends' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Dark' })).not.toBeInTheDocument()
   })
 })
